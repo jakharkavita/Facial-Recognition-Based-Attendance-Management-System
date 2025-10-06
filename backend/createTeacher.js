@@ -29,10 +29,9 @@ const createTestTeacher = async () => {
 
     try {
         // 1. Check if the user already exists to avoid duplicates
-        const existingTeacher = await Teacher.findOne({ username: 'test_teacher' });
+        const existingTeacher = await Teacher.findOne({ username: 'deorashivani' });
         if (existingTeacher) {
-            console.log('Test teacher already exists. Deleting and recreating...');
-            await Teacher.deleteOne({ username: 'test_teacher' });
+            await Teacher.deleteOne({ username: 'deorashivani' });
         }
 
         // 2. Create the test teacher account

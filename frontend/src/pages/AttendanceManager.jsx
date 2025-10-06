@@ -1,166 +1,165 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 
-const AttendanceManager = () => { // <--- RENAMED COMPONENT
-    const { classId } = useParams(); // Gets the ID from the URL
-    const navigate = useNavigate();
-    const [students, setStudents] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState('');
-    
-    // State to hold today's attendance status (key: studentId, value: 'Present' or 'Absent')
-    const [attendanceStatus, setAttendanceStatus] = useState({});
+const AttendanceManager = () => {
+  const { classId } = useParams();
+  const navigate = useNavigate();
+  const [students, setStudents] = useState([]);
+  const [attendance, setAttendance] = useState([]);
+  const [date, setDate] = useState(new Date().toISOString().slice(0,10));
+  const token = localStorage.getItem('teacherToken');
 
-    useEffect(() => {
-        const fetchStudents = async () => {
-            const token = localStorage.getItem('teacherToken');
-            
-            if (!token) {
-                navigate('/teacher/login');
-                return;
-            }
-
-            try {
-                // 1. Fetch Students for this specific class
-                const studentsResponse = await fetch(`http://localhost:5000/api/teacher/class/${classId}/students`, {
-                    headers: { 'Authorization': `Bearer ${token}` },
-                });
-
-                if (!studentsResponse.ok) {
-                    // Handle 401/403 or other errors (e.g., if teacher isn't assigned to this class)
-                    if (studentsResponse.status === 401 || studentsResponse.status === 403) {
-                         localStorage.removeItem('teacherToken');
-                         navigate('/teacher/login');
-                         throw new Error('Access denied or session expired.');
-                    }
-                    throw new Error('Failed to load class data.');
-                }
-                
-                const data = await studentsResponse.json();
-                setStudents(data.students); 
-                
-                // 2. Initialize attendance status (set all to Absent by default, or load from backend)
-                const initialAttendance = data.students.reduce((acc, student) => {
-                    // NOTE: In a production app, you would fetch today's status here
-                    acc[student._id] = 'Absent'; 
-                    return acc;
-                }, {});
-                setAttendanceStatus(initialAttendance);
-                setLoading(false);
-
-            } catch (err) {
-                setError(err.message);
-                setLoading(false);
-            }
-        };
-        fetchStudents();
-    }, [classId, navigate]);
-
-    const handleMarkAttendance = async (studentId, status) => {
-        const token = localStorage.getItem('teacherToken');
-        
-        // Optimistic UI update: update state immediately
-        setAttendanceStatus(prev => ({ ...prev, [studentId]: status })); 
-
-        try {
-            const response = await fetch('http://localhost:5000/api/teacher/attendance', {
-                method: 'POST',
-                headers: { 
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`,
-                },
-                body: JSON.stringify({ 
-                    studentId, 
-                    classId, 
-                    date: new Date().toISOString().split('T')[0], // YYYY-MM-DD format
-                    status,
-                }),
-            });
-
-            if (!response.ok) {
-                // If API fails, revert the optimistic update
-                setAttendanceStatus(prev => ({ ...prev, [studentId]: status === 'Present' ? 'Absent' : 'Present' }));
-                throw new Error('Failed to update attendance on server.');
-            }
-            console.log(`Attendance marked for ${studentId}: ${status}`);
-
-        } catch (err) {
-            console.error(err.message);
-            alert(`Attendance update failed for student ${studentId}. UI reverted.`);
-            // Update error message or handle notification
+  useEffect(() => {
+    const fetchStudents = async () => {
+      if (!token) {
+        navigate('/teacher/login');
+        return;
+      }
+      try {
+        const response = await fetch(`http://localhost:5000/api/teacher/class/${classId}/students`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!response.ok) {
+          if (response.status === 401 || response.status === 403) {
+            localStorage.removeItem('teacherToken');
+            navigate('/teacher/login');
+            throw new Error('Access denied or session expired.');
+          }
+          throw new Error('Failed to load class data.');
         }
+        const data = await response.json();
+        setStudents(data.students);
+      } catch (err) {
+        console.error(err.message);
+        alert(`Error fetching students: ${err.message}`);
+      }
     };
+    fetchStudents();
+  }, [classId, token, navigate]);
 
-    if (loading) return <div className="loading">Loading student list...</div>;
-    if (error) return <div className="error-message">Error: {error}</div>;
+  useEffect(() => {
+    const fetchAttendance = async () => {
+      try {
+        const response = await fetch(`http://localhost:5000/api/teacher/attendance/${classId}/${date}`, {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        if (!response.ok) {
+          throw new Error('Failed to fetch attendance.');
+        }
+        const data = await response.json();
+        setAttendance(data.attendance);
+      } catch (err) {
+        setAttendance([]);
+      }
+    };
+    fetchAttendance();
+  }, [classId, date, token]);
 
-    return (
-        <div className="class-attendance-container">
-            <h2>Attendance Manager for Class {classId}</h2>
-            <button className="btn-back" onClick={() => navigate('/teacher/dashboard')}>
-                &larr; Back to Classes
-            </button>
+  const handleOverride = (studentId, status) => {
+    if (new Date(date) > new Date()) {
+      alert('Cannot mark attendance for future dates.');
+      return;
+    }
+    fetch('http://localhost:5000/api/teacher/attendance', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ studentId, classId, date, status })
+    })
+      .then(res => res.json())
+      .then(() => {
+        // Refetch attendance after update
+        fetch(`http://localhost:5000/api/teacher/attendance/${classId}/${date}`, {
+          headers: { Authorization: `Bearer ${token}` }
+        })
+          .then(res => res.json())
+          .then(data => setAttendance(data.attendance));
+      });
+  };
 
-            {students.length === 0 ? (
-                <p>No students registered in this class.</p>
-            ) : (
-                <table className="student-table">
-                    <thead>
-                        <tr>
-                            <th>Roll No.</th>
-                            <th>Name</th>
-                            <th>Status</th>
-                            <th>Action</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {students.map((student) => (
-                            <tr key={student._id}>
-                                <td>{student.rollNo}</td>
-                                <td>{student.firstName} {student.lastName}</td>
-                                <td className={`status-cell status-${attendanceStatus[student._id]}`}>
-                                    {attendanceStatus[student._id]}
-                                </td>
-                                <td>
-                                    <button 
-                                        onClick={() => handleMarkAttendance(student._id, 'Present')}
-                                        disabled={attendanceStatus[student._id] === 'Present'}
-                                        className="btn-present"
-                                    >
-                                        Present
-                                    </button>
-                                    <button 
-                                        onClick={() => handleMarkAttendance(student._id, 'Absent')}
-                                        disabled={attendanceStatus[student._id] === 'Absent'}
-                                        className="btn-absent"
-                                    >
-                                        Absent
-                                    </button>
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            )}
-            
-             {/* Basic CSS for the table and buttons (for quick integration) */}
-             <style jsx="true">{`
-                .class-attendance-container { max-width: 900px; margin: 20px auto; padding: 20px; background: white; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
-                .btn-back { margin-bottom: 20px; padding: 10px 15px; background: #f0f0f0; border: none; border-radius: 4px; cursor: pointer; transition: background 0.3s; }
-                .btn-back:hover { background: #e0e0e0; }
-                .student-table { width: 100%; border-collapse: collapse; margin-top: 20px; }
-                .student-table th, .student-table td { border: 1px solid #ddd; padding: 12px; text-align: left; }
-                .student-table th { background-color: #f4f4f4; }
-                .status-cell { font-weight: bold; }
-                .status-Present { color: #28a745; }
-                .status-Absent { color: #dc3545; }
-                .btn-present, .btn-absent { padding: 8px 12px; margin-right: 10px; border: none; border-radius: 4px; cursor: pointer; font-weight: 500; transition: opacity 0.2s, background 0.3s; }
-                .btn-present { background-color: #28a745; color: white; }
-                .btn-absent { background-color: #dc3545; color: white; }
-                .btn-present:disabled, .btn-absent:disabled { opacity: 0.5; cursor: not-allowed; }
-            `}</style>
-        </div>
-    );
+  // Get present students
+  const presentStudentIds = attendance.filter(a => a.status === 'Present').map(a => a.student._id);
+
+  return (
+    <div className="class-attendance-container">
+      <h2>Attendance Manager for Class {classId}</h2>
+      <button className="btn-back" onClick={() => navigate('/teacher/dashboard')}>
+        &larr; Back to Classes
+      </button>
+
+      <h3>Attendance for {date}</h3>
+      <input
+        type="date"
+        value={date}
+        onChange={e => setDate(e.target.value)}
+        className="date-picker"
+      />
+
+      <h4>All Registered Students</h4>
+      {students.length === 0 ? (
+        <p>No students registered in this class.</p>
+      ) : (
+        <ul className="student-list">
+          {students.map(stu => (
+            <li key={stu._id} className="student-item">
+              {stu.firstName} {stu.lastName}
+              <button
+                disabled={new Date(date) > new Date()}
+                onClick={() => handleOverride(stu._id, 'Present')}
+                className="btn-present"
+              >
+                Present
+              </button>
+              <button
+                disabled={new Date(date) > new Date()}
+                onClick={() => handleOverride(stu._id, 'Absent')}
+                className="btn-absent"
+              >
+                Absent
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <h4>Present Students</h4>
+      <ul className="student-list">
+        {attendance.filter(a => a.status === 'Present').map(a => {
+          let firstName = '';
+          let lastName = '';
+          if (a.student && a.student.firstName) {
+            firstName = a.student.firstName;
+            lastName = a.student.lastName;
+          } else {
+            firstName = a.studentFirstName || '';
+            lastName = a.studentLastName || '';
+          }
+          return (
+            <li key={a.student?._id || a._id} className="student-item">
+              {firstName} {lastName}
+            </li>
+          );
+        })}
+      </ul>
+
+      {/* Basic CSS for the component (for quick integration) */}
+      <style jsx="true">{`
+        .class-attendance-container { max-width: 900px; margin: 20px auto; padding: 20px; background: white; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .btn-back { margin-bottom: 20px; padding: 10px 15px; background: #f0f0f0; border: none; border-radius: 4px; cursor: pointer; transition: background 0.3s; }
+        .btn-back:hover { background: #e0e0e0; }
+        .date-picker { margin: 10px 0; padding: 10px; border: 1px solid #ddd; border-radius: 4px; width: 100%; max-width: 200px; }
+        .student-list { list-style-type: none; padding: 0; }
+        .student-item { padding: 10px; border-bottom: 1px solid #ddd; display: flex; justify-content: space-between; align-items: center; }
+        .btn-present, .btn-absent { padding: 8px 12px; margin-left: 10px; border: none; border-radius: 4px; cursor: pointer; font-weight: 500; transition: opacity 0.2s, background 0.3s; }
+        .btn-present { background-color: #28a745; color: white; }
+        .btn-absent { background-color: #dc3545; color: white; }
+        .btn-present:hover:not(:disabled), .btn-absent:hover:not(:disabled) { opacity: 0.9; }
+        .btn-present:disabled, .btn-absent:disabled { opacity: 0.5; cursor: not-allowed; }
+      `}</style>
+    </div>
+  );
 };
 
 export default AttendanceManager;

@@ -12,11 +12,11 @@ app.use(express.json()); // Body parser middleware
 app.use(cors()); // Allow all origins for development (configure in production)
 
 // Use the Teacher Routes
-app.post('/api/teacher/login', (req, res) => {
-    // If the server hits this, the 404 is fixed!
-    console.log("SUCCESS: SERVER HIT THE POST ROUTE!");
-    res.json({ message: "Login endpoint reached." });
-});
+// app.post('/api/teacher/login', (req, res) => {
+//     // If the server hits this, the 404 is fixed!
+//     console.log("SUCCESS: SERVER HIT THE POST ROUTE!");
+//     res.json({ message: "Login endpoint reached." });
+// });
 app.use('/api/teacher', teacherRoutes);
 
 // --- Your other routes (Admin, Student, Registration, etc.) would go here ---

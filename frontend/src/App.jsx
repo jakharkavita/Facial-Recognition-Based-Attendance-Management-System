@@ -6,6 +6,7 @@ import RegistrationForm from './components/RegistrationForm'; // Your original c
 import TeacherLogin from './pages/TeacherLogin';
 import TeacherDashboard from './pages/TeacherDashboard';
 import AttendanceManager from './pages/AttendanceManager';
+import AttendanceHistory from './pages/AttendanceHistory'; // Newly added import
 import Gate from './components/Gate'; // The route protector
 
 function App() {
@@ -23,6 +24,7 @@ function App() {
           <Route element={<Gate role="teacher" />}>
             <Route path="/teacher/dashboard" element={<TeacherDashboard />} />
             <Route path="/teacher/class/:classId" element={<AttendanceManager />} />
+            <Route path="/teacher/class/:classId/history" element={<AttendanceHistory />} /> {/* Newly added route */}
           </Route>
           
           {/* Fallback route */}
